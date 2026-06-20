@@ -37,4 +37,5 @@ export interface AcousticsResponse {
   rt60: number;
   spl: number;
   rays: RayResult[];
+  directPathBlocked: boolean;
 }

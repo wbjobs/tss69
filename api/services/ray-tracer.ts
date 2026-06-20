@@ -34,7 +34,7 @@ function dot(a: Vec3, b: Vec3): number {
 }
 
 function length(v: Vec3): number {
-  return Math.sqrt(dot(v, v));
+  return Math.sqrt(Math.max(dot(v, v), 0));
 }
 
 function normalize(v: Vec3): Vec3 {
@@ -48,15 +48,21 @@ function reflect(dir: Vec3, normal: Vec3): Vec3 {
   return sub(dir, scale(normal, 2 * d));
 }
 
+interface AABBHit {
+  distance: number;
+  normal: Vec3;
+}
+
 function rayAABBIntersect(
   origin: Vec3,
   dir: Vec3,
   boxMin: Vec3,
   boxMax: Vec3
-): { tMin: number; tMax: number; normal: Vec3 } | null {
+): AABBHit | null {
   let tMin = -Infinity;
   let tMax = Infinity;
   let normalMin: Vec3 = { x: 0, y: 0, z: 0 };
+  let normalMax: Vec3 = { x: 0, y: 0, z: 0 };
 
   for (const axis of ['x', 'y', 'z'] as const) {
     const o = origin[axis];
@@ -69,27 +75,41 @@ function rayAABBIntersect(
     } else {
       let t1 = (bMin - o) / d;
       let t2 = (bMax - o) / d;
-      let n: Vec3 = { x: 0, y: 0, z: 0 };
-      n[axis] = d > 0 ? -1 : 1;
+      let n1: Vec3 = { x: 0, y: 0, z: 0 };
+      let n2: Vec3 = { x: 0, y: 0, z: 0 };
+      n1[axis] = d > 0 ? -1 : 1;
+      n2[axis] = d > 0 ? 1 : -1;
 
       if (t1 > t2) {
-        const tmp = t1;
+        const tmpT = t1;
         t1 = t2;
-        t2 = tmp;
-        n[axis] = -n[axis];
+        t2 = tmpT;
+        const tmpN = n1;
+        n1 = n2;
+        n2 = tmpN;
       }
 
       if (t1 > tMin) {
         tMin = t1;
-        normalMin = { ...n };
+        normalMin = { ...n1 };
       }
-      if (t2 < tMax) tMax = t2;
+      if (t2 < tMax) {
+        tMax = t2;
+        normalMax = { ...n2 };
+      }
 
       if (tMin > tMax) return null;
     }
   }
 
-  return { tMin, tMax, normal: normalMin };
+  if (tMin > 0.001) {
+    return { distance: tMin, normal: normalMin };
+  }
+  if (tMax > 0.001) {
+    return { distance: tMax, normal: normalMax };
+  }
+
+  return null;
 }
 
 function getAABB(wall: WallData): { min: Vec3; max: Vec3 } {
@@ -115,11 +135,11 @@ function findClosestHit(
   const roomMax = roomHalf;
 
   const roomHit = rayAABBIntersect(origin, dir, roomMin, roomMax);
-  if (roomHit && roomHit.tMin > 0.001 && roomHit.tMin < maxDist) {
+  if (roomHit && roomHit.distance < maxDist) {
     closest = {
-      point: add(origin, scale(dir, roomHit.tMin)),
+      point: add(origin, scale(dir, roomHit.distance)),
       normal: roomHit.normal,
-      distance: roomHit.tMin,
+      distance: roomHit.distance,
       absorptionCoeff: 0.05,
     };
   }
@@ -128,12 +148,12 @@ function findClosestHit(
     const aabb = getAABB(wall);
     const hit = rayAABBIntersect(origin, dir, aabb.min, aabb.max);
 
-    if (hit && hit.tMin > 0.001 && hit.tMin < maxDist) {
-      if (!closest || hit.tMin < closest.distance) {
+    if (hit && hit.distance < maxDist) {
+      if (!closest || hit.distance < closest.distance) {
         closest = {
-          point: add(origin, scale(dir, hit.tMin)),
+          point: add(origin, scale(dir, hit.distance)),
           normal: hit.normal,
-          distance: hit.tMin,
+          distance: hit.distance,
           absorptionCoeff: wall.absorptionCoeff,
         };
       }
@@ -148,7 +168,7 @@ function fibonacciSphere(numRays: number): Vec3[] {
   const goldenRatio = (1 + Math.sqrt(5)) / 2;
 
   for (let i = 0; i < numRays; i++) {
-    const theta = 2 * Math.PI * i / goldenRatio;
+    const theta = (2 * Math.PI * i) / goldenRatio;
     const phi = Math.acos(1 - (2 * (i + 0.5)) / numRays);
     directions.push(
       vec3(
@@ -166,6 +186,7 @@ export interface TraceResult {
   rays: RayResult[];
   totalEnergyAtListener: number;
   directEnergy: number;
+  directPathBlocked: boolean;
 }
 
 export function traceRays(
@@ -186,19 +207,28 @@ export function traceRays(
   const rays: RayResult[] = [];
   let totalEnergyAtListener = 0;
   let directEnergy = 0;
+  let directPathBlocked = false;
 
-  const directDist = length(sub(listener, origin));
-  const directHit = findClosestHit(origin, normalize(sub(listener, origin)), walls, directDist, roomSize);
-  if (!directHit || directHit.distance >= directDist - 0.01) {
-    const directIntensity = sourcePower / (4 * Math.PI * directDist * directDist);
-    directEnergy = directIntensity;
-    totalEnergyAtListener += directIntensity;
-    rays.push({
-      from: [...sourcePos] as [number, number, number],
-      to: [...listenerPos] as [number, number, number],
-      reflections: 0,
-      intensity: directIntensity,
-    });
+  const toListener = sub(listener, origin);
+  const directDist = length(toListener);
+
+  if (directDist > 0.01) {
+    const directDir = normalize(toListener);
+    const directHit = findClosestHit(origin, directDir, walls, directDist, roomSize);
+
+    if (!directHit || directHit.distance >= directDist - 0.01) {
+      const directIntensity = sourcePower / (4 * Math.PI * directDist * directDist);
+      directEnergy = directIntensity;
+      totalEnergyAtListener += directIntensity;
+      rays.push({
+        from: [...sourcePos] as [number, number, number],
+        to: [...listenerPos] as [number, number, number],
+        reflections: 0,
+        intensity: directIntensity,
+      });
+    } else {
+      directPathBlocked = true;
+    }
   }
 
   for (const dir of directions) {
@@ -206,29 +236,27 @@ export function traceRays(
     let currentDir = { ...dir };
     let energy = energyPerRay;
     let prevPoint: Vec3 = { ...origin };
-    let reflectionCount = 0;
 
     for (let bounce = 0; bounce < maxReflections; bounce++) {
       const hit = findClosestHit(currentOrigin, currentDir, walls, 50, roomSize);
       if (!hit) break;
 
-      const toListener = sub(listener, hit.point);
-      const distToListener = length(toListener);
+      const toListenerVec = sub(listener, hit.point);
+      const distToListener = length(toListenerVec);
 
       if (distToListener < listenerRadius) {
-        const receivedEnergy = energy * (1 - hit.absorptionCoeff) / (4 * Math.PI * distToListener * distToListener + 0.01);
+        const receivedEnergy = (energy * (1 - hit.absorptionCoeff)) / (4 * Math.PI * distToListener * distToListener + 0.01);
         totalEnergyAtListener += receivedEnergy;
-        reflectionCount = bounce + 1;
 
         rays.push({
           from: [prevPoint.x, prevPoint.y, prevPoint.z] as [number, number, number],
           to: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number],
-          reflections: reflectionCount,
+          reflections: bounce + 1,
           intensity: receivedEnergy,
         });
       }
 
-      energy *= (1 - hit.absorptionCoeff);
+      energy *= 1 - hit.absorptionCoeff;
       if (energy < 1e-8) break;
 
       currentDir = reflect(currentDir, hit.normal);
@@ -241,5 +269,6 @@ export function traceRays(
     rays,
     totalEnergyAtListener,
     directEnergy,
+    directPathBlocked,
   };
 }

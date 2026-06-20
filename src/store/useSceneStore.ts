@@ -11,6 +11,7 @@ export interface WallObject {
 export interface AcousticsResult {
   rt60: number;
   spl: number;
+  directPathBlocked: boolean;
 }
 
 interface SceneState {
