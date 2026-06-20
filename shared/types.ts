@@ -5,8 +5,11 @@ export interface WallData {
 }
 
 export interface SourceData {
+  id?: string;
   position: [number, number, number];
   power: number;
+  frequency: number;
+  volume: number;
 }
 
 export interface ListenerData {
@@ -24,13 +27,20 @@ export interface RayResult {
   to: [number, number, number];
   reflections: number;
   intensity: number;
+  sourceId?: string;
 }
 
 export interface AcousticsRequest {
   walls: WallData[];
-  source: SourceData;
+  sources: SourceData[];
   listener: ListenerData;
   roomSize: RoomSize;
+}
+
+export interface SourceContribution {
+  sourceId: string;
+  spl: number;
+  directPathBlocked: boolean;
 }
 
 export interface AcousticsResponse {
@@ -38,4 +48,37 @@ export interface AcousticsResponse {
   spl: number;
   rays: RayResult[];
   directPathBlocked: boolean;
+  sourceContributions: SourceContribution[];
+}
+
+export interface HeatmapRequest {
+  walls: WallData[];
+  sources: SourceData[];
+  listenerHeight: number;
+  roomSize: RoomSize;
+  resolution: number;
+}
+
+export interface HeatmapResponse {
+  gridSize: { cols: number; rows: number };
+  bounds: {
+    xMin: number;
+    xMax: number;
+    zMin: number;
+    zMax: number;
+  };
+  cells: number[];
+  minSpl: number;
+  maxSpl: number;
+}
+
+export interface ExportData {
+  timestamp: string;
+  scene: {
+    walls: WallData[];
+    sources: SourceData[];
+    listener: ListenerData;
+    roomSize: RoomSize;
+  };
+  result: AcousticsResponse;
 }

@@ -1,20 +1,25 @@
 import { useRef, useState } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import { useSceneStore } from '../store/useSceneStore';
+import { useSceneStore, type SourceObject } from '../store/useSceneStore';
 
-export default function SoundSource() {
+interface Props {
+  source: SourceObject;
+  selected?: boolean;
+}
+
+export default function SoundSource({ source, selected }: Props) {
   const meshRef = useRef<THREE.Mesh>(null);
   const lightRef = useRef<THREE.PointLight>(null);
-  const setSourcePosition = useSceneStore((s) => s.setSourcePosition);
-  const sourcePosition = useSceneStore((s) => s.sourcePosition);
+  const updateSourcePosition = useSceneStore((s) => s.updateSourcePosition);
+  const selectSource = useSceneStore((s) => s.selectSource);
   const [dragging, setDragging] = useState(false);
   const { gl } = useThree();
 
   useFrame(() => {
     if (meshRef.current) {
       if (!dragging) {
-        meshRef.current.position.lerp(new THREE.Vector3(...sourcePosition), 0.1);
+        meshRef.current.position.lerp(new THREE.Vector3(...source.position), 0.1);
       }
       if (lightRef.current) {
         lightRef.current.position.copy(meshRef.current.position);
@@ -25,6 +30,7 @@ export default function SoundSource() {
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
     setDragging(true);
+    selectSource(source.id);
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     gl.domElement.style.cursor = 'grabbing';
   };
@@ -41,33 +47,42 @@ export default function SoundSource() {
     e.stopPropagation();
     if (e.point) {
       meshRef.current.position.copy(e.point);
-      setSourcePosition([e.point.x, e.point.y, e.point.z]);
+      updateSourcePosition(source.id, [e.point.x, e.point.y, e.point.z]);
     }
   };
 
+  const color = source.color;
+  const emissiveIntensity = (source.volume ?? 1) * 1.5;
+
   return (
     <group>
+      {selected && (
+        <mesh position={source.position}>
+          <sphereGeometry args={[0.4, 32, 32]} />
+          <meshBasicMaterial color={color} transparent opacity={0.15} />
+        </mesh>
+      )}
       <mesh
         ref={meshRef}
-        position={sourcePosition}
+        position={source.position}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
         onPointerMove={handlePointerMove}
         onPointerMissed={handlePointerUp}
       >
-        <sphereGeometry args={[0.25, 32, 32]} />
+        <sphereGeometry args={[0.22, 32, 32]} />
         <meshStandardMaterial
-          color="#f59e0b"
-          emissive="#f59e0b"
-          emissiveIntensity={1.5}
+          color={color}
+          emissive={color}
+          emissiveIntensity={emissiveIntensity}
           toneMapped={false}
         />
       </mesh>
       <pointLight
         ref={lightRef}
-        position={sourcePosition}
-        color="#f59e0b"
-        intensity={8}
+        position={source.position}
+        color={color}
+        intensity={(source.volume ?? 1) * 8}
         distance={15}
         decay={2}
       />

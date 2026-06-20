@@ -6,24 +6,30 @@ import DraggableCube from './DraggableCube';
 import SoundSource from './SoundSource';
 import Listener from './Listener';
 import SoundRay from './SoundRay';
+import Heatmap from './Heatmap';
 
-export default function Scene3D() {
+function SceneContent() {
   const walls = useSceneStore((s) => s.walls);
+  const sources = useSceneStore((s) => s.sources);
   const roomSize = useSceneStore((s) => s.roomSize);
+  const selectedSourceId = useSceneStore((s) => s.selectedSourceId);
+  const heatmapMode = useSceneStore((s) => s.heatmapMode);
 
   return (
-    <Canvas
-      shadows
-      camera={{ position: [8, 8, 12], fov: 50 }}
-      style={{ background: '#0a0e17' }}
-    >
+    <>
       <fog attach="fog" args={['#0a0e17', 15, 40]} />
-
       <ambientLight intensity={0.15} color="#c4b5a0" />
 
-      <SoundSource />
+      {sources.map((src) => (
+        <SoundSource
+          key={src.id}
+          source={src}
+          selected={selectedSourceId === src.id}
+        />
+      ))}
       <Listener />
       <SoundRay />
+      {heatmapMode && <Heatmap />}
 
       {walls.map((wall) => (
         <DraggableCube key={wall.id} wall={wall} />
@@ -88,6 +94,18 @@ export default function Scene3D() {
         minDistance={3}
         maxDistance={25}
       />
+    </>
+  );
+}
+
+export default function Scene3D() {
+  return (
+    <Canvas
+      shadows
+      camera={{ position: [8, 8, 12], fov: 50 }}
+      style={{ background: '#0a0e17' }}
+    >
+      <SceneContent />
     </Canvas>
   );
 }
